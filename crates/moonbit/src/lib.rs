@@ -1319,6 +1319,10 @@ impl<'a> wit_bindgen_core::InterfaceGenerator<'a> for InterfaceGenerator<'a> {
         // Not needed. They will become `Array[T]` or `FixedArray[T]` in Moonbit
     }
 
+    fn type_buffer(&mut self, _id: TypeId, _name: &str, _ty: &Type, _docs: &Docs) {
+        // Not needed. They will become `Array[T]` or `FixedArray[T]` in Moonbit
+    }
+
     fn type_fixed_length_list(
         &mut self,
         _id: TypeId,
@@ -2125,6 +2129,10 @@ impl Bindgen for FunctionBindgen<'_, '_> {
                 _ => unreachable!("unsupported list element type"),
             },
 
+            Instruction::BufferLower { .. } => todo!("buffer lower"),
+
+            Instruction::BufferCanonLower { .. } => todo!("buffer lower"),
+
             Instruction::StringLower { realloc } => {
                 let op = &operands[0];
                 let ptr = self.locals.tmp("ptr");
@@ -2143,6 +2151,12 @@ impl Bindgen for FunctionBindgen<'_, '_> {
                     self.cleanup.push(Cleanup { address: ptr });
                 }
             }
+
+            Instruction::BufferLift { .. } => todo!("buffer lift"),
+
+            Instruction::BufferCanonLift { .. } => todo!("buffer lift"),
+
+            Instruction::GuestDeallocateBuffer { .. } => todo!("guest deallocate buffer"),
 
             Instruction::StringLift { .. } => {
                 let result = self.locals.tmp("result");
@@ -2768,6 +2782,13 @@ impl Bindgen for FunctionBindgen<'_, '_> {
     }
 
     fn is_list_canonical(&self, _resolve: &Resolve, element: &Type) -> bool {
+        matches!(
+            element,
+            Type::U8 | Type::U32 | Type::U64 | Type::S32 | Type::S64 | Type::F32 | Type::F64
+        )
+    }
+
+    fn is_buffer_canonical(&self, _resolve: &Resolve, element: &Type) -> bool {
         matches!(
             element,
             Type::U8 | Type::U32 | Type::U64 | Type::S32 | Type::S64 | Type::F32 | Type::F64

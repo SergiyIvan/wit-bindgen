@@ -131,6 +131,7 @@ impl InterfaceGenerator<'_> {
             TypeDefKind::Option(t) => self.type_option(type_id, typedef_name, t, &type_def.docs),
             TypeDefKind::Record(t) => self.type_record(type_id, typedef_name, t, &type_def.docs),
             TypeDefKind::List(t) => self.type_list(type_id, typedef_name, t, &type_def.docs),
+            TypeDefKind::Buffer(t) => self.type_buffer(type_id, typedef_name, t, &type_def.docs),
             TypeDefKind::Variant(t) => self.type_variant(type_id, typedef_name, t, &type_def.docs),
             TypeDefKind::Result(t) => self.type_result(type_id, typedef_name, t, &type_def.docs),
             TypeDefKind::Handle(_) => {
@@ -869,6 +870,7 @@ impl InterfaceGenerator<'_> {
                     TypeDefKind::Option(_ty) => "".to_owned(),
                     TypeDefKind::Result(_result) => "".to_owned(),
                     TypeDefKind::List(_list) => "".to_owned(),
+                    TypeDefKind::Buffer(_buffer) => "".to_owned(),
                     TypeDefKind::Tuple(_tuple) => "".to_owned(),
                     TypeDefKind::Type(inner_type) => self.global_if_user_type(inner_type),
                     _ => "global::".to_owned(),
@@ -889,6 +891,9 @@ impl InterfaceGenerator<'_> {
                 match &ty.kind {
                     TypeDefKind::Type(ty) => self.is_primative_list(ty),
                     TypeDefKind::List(ty) if crate::world_generator::is_primitive(ty) => {
+                        return true;
+                    }
+                    TypeDefKind::Buffer(ty) if crate::world_generator::is_primitive(ty) => {
                         return true;
                     }
                     _ => false,
@@ -945,6 +950,7 @@ impl InterfaceGenerator<'_> {
                             )
                         }
                     }
+                    TypeDefKind::Buffer(_) => todo!(),
                     TypeDefKind::Tuple(tuple) => {
                         let count = tuple.types.len();
                         self.csharp_gen.tuple_counts.insert(count);
@@ -1541,6 +1547,10 @@ impl<'a> CoreInterfaceGenerator<'a> for InterfaceGenerator<'a> {
     }
 
     fn type_list(&mut self, id: TypeId, _name: &str, _ty: &Type, _docs: &Docs) {
+        self.type_name(&Type::Id(id));
+    }
+
+    fn type_buffer(&mut self, id: TypeId, _name: &str, _ty: &Type, _docs: &Docs) {
         self.type_name(&Type::Id(id));
     }
 

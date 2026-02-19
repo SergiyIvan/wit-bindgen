@@ -291,6 +291,10 @@ impl Go {
                         let ty = self.type_name(resolve, *ty, local, in_import, imports);
                         format!("[]{ty}")
                     }
+                    TypeDefKind::Buffer(ty) => {
+                        let ty = self.type_name(resolve, *ty, local, in_import, imports);
+                        format!("[]{ty}")
+                    }
                     TypeDefKind::Result(result) => {
                         imports.insert(remote_pkg("wit_types"));
                         let ok_type = result
@@ -625,6 +629,9 @@ func Lift{upper_kind}{camel}(handle int32) *wit_types.{upper_kind}Reader[{payloa
                     ),
                     TypeDefKind::List(ty) => {
                         format!("list_{}", self.mangle_name(resolve, *ty, local))
+                    }
+                    TypeDefKind::Buffer(ty) => {
+                        format!("buffer_{}", self.mangle_name(resolve, *ty, local))
                     }
                     TypeDefKind::Tuple(tuple) => {
                         let types = tuple
@@ -1595,6 +1602,22 @@ impl Bindgen for FunctionGenerator<'_> {
         )
     }
 
+    fn is_buffer_canonical(&self, _: &Resolve, ty: &Type) -> bool {
+        matches!(
+            ty,
+            Type::U8
+                | Type::S8
+                | Type::U16
+                | Type::S16
+                | Type::U32
+                | Type::S32
+                | Type::U64
+                | Type::S64
+                | Type::F32
+                | Type::F64
+        )
+    }
+
     fn emit(
         &mut self,
         resolve: &Resolve,
@@ -1732,6 +1755,12 @@ for index := 0; index < int({length}); index++ {{
                 );
                 results.push(result);
             }
+
+            Instruction::BufferLower { .. } => todo!("buffer lower"),
+            Instruction::BufferCanonLower { .. } => todo!("buffer lower"),
+            Instruction::BufferLift { .. } => todo!("buffer lift"),
+            Instruction::BufferCanonLift { .. } => todo!("buffer lift"),
+
             Instruction::CallInterface { func, .. } => {
                 if self.unpin_params {
                     self.imports.insert(remote_pkg("wit_runtime"));
@@ -2874,6 +2903,13 @@ const (
         uwriteln!(self.src, "{docs}type {name} = []{ty}");
     }
 
+    fn type_buffer(&mut self, _: TypeId, name: &str, ty: &Type, docs: &Docs) {
+        let name = name.to_upper_camel_case();
+        let ty = self.type_name(self.resolve, *ty);
+        let docs = format_docs(docs);
+        uwriteln!(self.src, "{docs}type {name} = []{ty}");
+    }
+
     fn type_fixed_length_list(&mut self, _: TypeId, name: &str, ty: &Type, size: u32, docs: &Docs) {
         let name = name.to_upper_camel_case();
         let ty = self.type_name(self.resolve, *ty);
@@ -3067,7 +3103,7 @@ fn any(resolve: &Resolve, ty: Type, fun: &dyn Fn(Type) -> bool) -> bool {
                     .cases
                     .iter()
                     .any(|case| case.ty.map(|ty| any(resolve, ty, fun)).unwrap_or(false)),
-                TypeDefKind::Option(ty) | TypeDefKind::List(ty) | TypeDefKind::Type(ty) => {
+                TypeDefKind::Option(ty) | TypeDefKind::List(ty) | TypeDefKind::Buffer(ty) | TypeDefKind::Type(ty) => {
                     any(resolve, *ty, fun)
                 }
                 TypeDefKind::Result(result) => result

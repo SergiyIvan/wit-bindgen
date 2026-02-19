@@ -1070,6 +1070,7 @@ fn is_prim_type(resolve: &Resolve, ty: &Type) -> bool {
 fn is_prim_type_id(resolve: &Resolve, id: TypeId) -> bool {
     match &resolve.types[id].kind {
         TypeDefKind::List(elem) => is_prim_type(resolve, elem),
+        TypeDefKind::Buffer(elem) => is_prim_type(resolve, elem),
 
         TypeDefKind::Option(ty) => is_prim_type(resolve, ty),
 
@@ -1148,6 +1149,10 @@ pub fn push_ty_name(resolve: &Resolve, ty: &Type, src: &mut String) {
                 }
                 TypeDefKind::List(ty) => {
                     src.push_str("list_");
+                    push_ty_name(resolve, ty, src);
+                }
+                TypeDefKind::Buffer(ty) => {
+                    src.push_str("buffer_");
                     push_ty_name(resolve, ty, src);
                 }
                 TypeDefKind::Future(ty) => {
@@ -1383,6 +1388,7 @@ impl Return {
             TypeDefKind::Tuple(_)
             | TypeDefKind::Record(_)
             | TypeDefKind::List(_)
+            | TypeDefKind::Buffer(_)
             | TypeDefKind::Variant(_) => {}
 
             TypeDefKind::Resource => todo!("return_single for resource"),
@@ -1735,6 +1741,16 @@ void __wasm_export_{ns}_{snake}_dtor({ns}_{snake}_t* arg) {{
         self.finish_typedef_struct(id);
     }
 
+    fn type_buffer(&mut self, id: TypeId, _name: &str, ty: &Type, docs: &Docs) {
+        self.src.h_defs("\n");
+        self.docs(docs, SourceType::HDefs);
+        self.start_typedef_struct(id);
+        self.print_ty(SourceType::HDefs, ty);
+        self.src.h_defs(" *ptr;\n");
+        self.src.h_defs("size_t len;\n");
+        self.finish_typedef_struct(id);
+    }
+
     fn type_fixed_length_list(
         &mut self,
         _id: TypeId,
@@ -1834,6 +1850,17 @@ impl<'a> wit_bindgen_core::AnonymousTypeGenerator<'a> for InterfaceGenerator<'a>
     }
 
     fn anonymous_type_list(&mut self, id: TypeId, ty: &Type, _docs: &Docs) {
+        self.src.h_defs("\ntypedef ");
+        self.src.h_defs("struct {\n");
+        let ty = self.r#gen.type_name(ty);
+        uwriteln!(self.src.h_defs, "{ty} *ptr;");
+        self.src.h_defs("size_t len;\n");
+        self.src.h_defs("}");
+        self.src.h_defs(" ");
+        self.print_typedef_target(id);
+    }
+
+    fn anonymous_type_buffer(&mut self, id: TypeId, ty: &Type, _docs: &Docs) {
         self.src.h_defs("\ntypedef ");
         self.src.h_defs("struct {\n");
         let ty = self.r#gen.type_name(ty);
@@ -2004,6 +2031,8 @@ impl InterfaceGenerator<'_> {
                 uwriteln!(self.src.c_helpers, "free(list_ptr);");
                 uwriteln!(self.src.c_helpers, "}}");
             }
+
+            TypeDefKind::Buffer(_) => todo!("buffer not implemented"),
 
             TypeDefKind::Variant(v) => {
                 self.src.c_helpers("switch ((int32_t) ptr->tag) {\n");
@@ -2733,6 +2762,8 @@ void {name}_return({return_ty}) {{
 
                 TypeDefKind::List(ty) => self.contains_droppable_borrow(ty),
 
+                TypeDefKind::Buffer(ty) => self.contains_droppable_borrow(ty),
+
                 TypeDefKind::Future(_) | TypeDefKind::Stream(_) => false,
 
                 TypeDefKind::Type(ty) => self.contains_droppable_borrow(ty),
@@ -3140,6 +3171,10 @@ impl Bindgen for FunctionBindgen<'_, '_> {
     }
 
     fn is_list_canonical(&self, resolve: &Resolve, ty: &Type) -> bool {
+        resolve.all_bits_valid(ty)
+    }
+
+    fn is_buffer_canonical(&self, resolve: &Resolve, ty: &Type) -> bool {
         resolve.all_bits_valid(ty)
     }
 
@@ -3621,6 +3656,12 @@ impl Bindgen for FunctionBindgen<'_, '_> {
                     list_name, elem_name, operands[0], operands[1]
                 ));
             }
+
+            Instruction::BufferLower { .. } => todo!("buffer lower"),
+            Instruction::BufferCanonLower { .. } => todo!("buffer lower"),
+            Instruction::BufferLift { .. } => todo!("buffer lift"),
+            Instruction::BufferCanonLift { .. } => todo!("buffer lift"),
+
             Instruction::IterElem { .. } => results.push("e".to_string()),
             Instruction::IterBasePointer => results.push("base".to_string()),
 
@@ -3957,6 +3998,8 @@ impl Bindgen for FunctionBindgen<'_, '_> {
                 uwriteln!(self.src, "}}");
             }
 
+            Instruction::GuestDeallocateBuffer { .. } => todo!("guest deallocate buffer"),
+
             Instruction::Flush { amt } => {
                 results.extend(operands.iter().take(*amt).cloned());
             }
@@ -4103,7 +4146,7 @@ pub fn is_arg_by_pointer(resolve: &Resolve, ty: &Type) -> bool {
             TypeDefKind::Enum(_) => false,
             TypeDefKind::Flags(_) => false,
             TypeDefKind::Handle(_) => false,
-            TypeDefKind::Tuple(_) | TypeDefKind::Record(_) | TypeDefKind::List(_) => true,
+            TypeDefKind::Tuple(_) | TypeDefKind::Record(_) | TypeDefKind::List(_) | TypeDefKind::Buffer(_) => true,
             TypeDefKind::Future(_) => false,
             TypeDefKind::Stream(_) => false,
             TypeDefKind::Resource => todo!("is_arg_by_pointer for resource"),

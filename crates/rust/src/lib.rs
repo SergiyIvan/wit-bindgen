@@ -1143,6 +1143,7 @@ impl WorldGenerator for RustWasm {
                 TypeDefKind::Type(_)
                 | TypeDefKind::Handle(_)
                 | TypeDefKind::List(_)
+                | TypeDefKind::Buffer(_)
                 | TypeDefKind::Tuple(_)
                 | TypeDefKind::Option(_)
                 | TypeDefKind::Result(_)

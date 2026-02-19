@@ -28,7 +28,7 @@ pub struct TypeInfo {
     /// error case in the result of a function.
     pub error: bool,
 
-    /// Whether this type (transitively) has a list (or string).
+    /// Whether this type (transitively) has a list (or string/buffer).
     pub has_list: bool,
 
     /// Whether this type (transitively) has a tuple.
@@ -237,6 +237,10 @@ impl Types {
                 info = self.type_info(resolve, ty);
                 info.has_list = true;
             }
+            TypeDefKind::Buffer(ty) => {
+                info = self.type_info(resolve, ty);
+                info.has_list = true; // Here we are reusing 'has_list' - but I hope it should be fine.
+            }
             TypeDefKind::Type(ty) => {
                 info = self.type_info(resolve, ty);
             }
@@ -340,6 +344,8 @@ impl Types {
             (TypeDefKind::Tuple(_), _) => false,
             (TypeDefKind::List(la), TypeDefKind::List(lb)) => self.types_equal(resolve, la, lb),
             (TypeDefKind::List(_), _) => false,
+            (TypeDefKind::Buffer(la), TypeDefKind::Buffer(lb)) => self.types_equal(resolve, la, lb),
+            (TypeDefKind::Buffer(_), _) => false,
             (TypeDefKind::FixedLengthList(ta, sa), TypeDefKind::FixedLengthList(tb, sb)) => {
                 sa == sb && self.types_equal(resolve, ta, tb)
             }

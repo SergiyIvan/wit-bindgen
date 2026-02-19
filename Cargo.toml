@@ -47,12 +47,12 @@ syn = { version = "2.0.89", features = ["printing"] }
 futures = "0.3.31"
 
 wat = "1.245.1"
-wasmparser = "0.245.1"
-wasm-encoder = "0.245.1"
-wasm-metadata = { version = "0.245.1", default-features = false }
-wit-parser = "0.245.1"
-wit-component = "0.245.1"
-wasm-compose = "0.245.1"
+wasmparser = { path = "../wasm-tools/crates/wasmparser" }
+wasm-encoder = { path = "../wasm-tools/crates/wasm-encoder" }
+wasm-metadata = { path = "../wasm-tools/crates/wasm-metadata", default-features = false }
+wit-parser = { path = "../wasm-tools/crates/wit-parser" }
+wit-component = { path = "../wasm-tools/crates/wit-component" }
+wasm-compose = { path = "../wasm-tools/crates/wasm-compose" }
 
 wit-bindgen-core = { path = 'crates/core', version = '0.53.1' }
 wit-bindgen-c = { path = 'crates/c', version = '0.53.1' }

@@ -559,6 +559,7 @@ impl Bindgen for FunctionBindgen<'_, '_> {
 
                 results.push(result);
             }
+            Instruction::BufferCanonLift { .. } => todo!("buffer lift"),
             Instruction::TupleLift { .. } => {
                 results.push(format!("({})", operands.join(", ")));
             }
@@ -830,6 +831,8 @@ impl Bindgen for FunctionBindgen<'_, '_> {
                 }
             }
 
+            Instruction::BufferCanonLower { .. } => todo!("buffer lower"),
+
             Instruction::ListCanonLift { element, .. } => {
                 let (_, ty) = list_element_info(element);
                 let array = self.locals.tmp("array");
@@ -983,6 +986,8 @@ impl Bindgen for FunctionBindgen<'_, '_> {
                 results.push(format!("{list}.Count"));
             }
 
+            Instruction::BufferLower { .. } => todo!("buffer lower"),
+
             Instruction::ListLift { element, .. } => {
                 let Block {
                     body,
@@ -1020,6 +1025,8 @@ impl Bindgen for FunctionBindgen<'_, '_> {
 
                 results.push(array);
             }
+
+            Instruction::BufferLift { .. } => todo!("buffer lift"),
 
             Instruction::IterElem { .. } => {
                 results.push(self.block_storage.last().unwrap().element.clone())
@@ -1296,6 +1303,8 @@ impl Bindgen for FunctionBindgen<'_, '_> {
                 uwriteln!(self.src, r#"global::System.Runtime.InteropServices.NativeMemory.Free((void*){});"#, operands[0]);
             }
 
+            Instruction::GuestDeallocateBuffer { .. } => todo!("guest deallocate buffer"),
+
             Instruction::HandleLower {
                 handle,
                 ..
@@ -1545,6 +1554,10 @@ impl Bindgen for FunctionBindgen<'_, '_> {
     }
 
     fn is_list_canonical(&self, _resolve: &Resolve, element: &Type) -> bool {
+        crate::world_generator::is_primitive(element)
+    }
+
+    fn is_buffer_canonical(&self, _resolve: &Resolve, element: &Type) -> bool {
         crate::world_generator::is_primitive(element)
     }
 }

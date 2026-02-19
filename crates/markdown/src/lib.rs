@@ -388,6 +388,11 @@ impl InterfaceGenerator<'_> {
                         self.print_ty(t);
                         self.push_str(">");
                     }
+                    TypeDefKind::Buffer(t) => {
+                        self.push_str("buffer<");
+                        self.print_ty(t);
+                        self.push_str(">");
+                    }
                     TypeDefKind::Future(t) => match t {
                         Some(t) => {
                             self.push_str("future<");
@@ -647,6 +652,10 @@ impl<'a> wit_bindgen_core::InterfaceGenerator<'a> for InterfaceGenerator<'a> {
     }
 
     fn type_list(&mut self, id: TypeId, name: &str, _ty: &Type, docs: &Docs) {
+        self.type_alias(id, name, &Type::Id(id), docs);
+    }
+
+    fn type_buffer(&mut self, id: TypeId, name: &str, _ty: &Type, docs: &Docs) {
         self.type_alias(id, name, &Type::Id(id), docs);
     }
 

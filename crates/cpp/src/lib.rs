@@ -887,6 +887,7 @@ impl CppInterfaceGenerator<'_> {
             TypeDefKind::Option(t) => self.type_option(id, name, t, &ty.docs),
             TypeDefKind::Result(r) => self.type_result(id, name, r, &ty.docs),
             TypeDefKind::List(t) => self.type_list(id, name, t, &ty.docs),
+            TypeDefKind::Buffer(_) => todo!(),
             TypeDefKind::Type(t) => self.type_alias(id, name, t, &ty.docs),
             TypeDefKind::Future(_) => todo!("generate for future"),
             TypeDefKind::Stream(_) => todo!("generate for stream"),
@@ -1705,6 +1706,7 @@ impl CppInterfaceGenerator<'_> {
                         }
                     }
                 }
+                TypeDefKind::Buffer(_) => todo!(),
                 TypeDefKind::Future(_) => todo!(),
                 TypeDefKind::Stream(_) => todo!(),
                 TypeDefKind::Type(ty) => self.type_name(ty, from_namespace, flavor),
@@ -2221,6 +2223,16 @@ impl<'a> wit_bindgen_core::InterfaceGenerator<'a> for CppInterfaceGenerator<'a> 
         // nothing to do here
     }
 
+    fn type_buffer(
+        &mut self,
+        _id: TypeId,
+        _name: &str,
+        _ty: &wit_bindgen_core::wit_parser::Type,
+        _docs: &wit_bindgen_core::wit_parser::Docs,
+    ) {
+        // nothing to do here
+    }
+
     fn type_fixed_length_list(
         &mut self,
         _id: TypeId,
@@ -2539,6 +2551,7 @@ impl<'a, 'b> Bindgen for FunctionBindgen<'a, 'b> {
                 }
                 results.push(len);
             }
+            abi::Instruction::BufferCanonLower { .. } => todo!("buffer lower"),
             abi::Instruction::StringLower { realloc } => {
                 let tmp = self.tmp();
                 let val = format!("vec{tmp}");
@@ -2591,6 +2604,7 @@ impl<'a, 'b> Bindgen for FunctionBindgen<'a, 'b> {
                 }
                 results.push(len);
             }
+            abi::Instruction::BufferLower { .. } => todo!(),
             abi::Instruction::ListCanonLift { element, .. } => {
                 let tmp = self.tmp();
                 let len = format!("len{tmp}");
@@ -2610,6 +2624,7 @@ impl<'a, 'b> Bindgen for FunctionBindgen<'a, 'b> {
                 };
                 results.push(result);
             }
+            abi::Instruction::BufferCanonLift { .. } => todo!("buffer lift"),
             abi::Instruction::StringLift => {
                 let tmp = self.tmp();
                 let len = format!("len{tmp}");
@@ -2696,6 +2711,7 @@ impl<'a, 'b> Bindgen for FunctionBindgen<'a, 'b> {
                     results.push(move_if_necessary(&result));
                 }
             }
+            abi::Instruction::BufferLift { .. } => todo!("buffer lift"),
             abi::Instruction::FixedLengthListLift {
                 element,
                 size,
@@ -3460,6 +3476,7 @@ impl<'a, 'b> Bindgen for FunctionBindgen<'a, 'b> {
                 uwriteln!(self.src, "free((void*) ({ptr}));");
                 uwriteln!(self.src, "}}");
             }
+            abi::Instruction::GuestDeallocateBuffer { .. } => todo!("guest deallocate buffer"),
             abi::Instruction::GuestDeallocateVariant { blocks } => {
                 let blocks = self
                     .blocks
@@ -3538,6 +3555,20 @@ impl<'a, 'b> Bindgen for FunctionBindgen<'a, 'b> {
     }
 
     fn is_list_canonical(
+        &self,
+        resolve: &Resolve,
+        ty: &wit_bindgen_core::wit_parser::Type,
+    ) -> bool {
+        if !resolve.all_bits_valid(ty) {
+            return false;
+        }
+        match ty {
+            Type::Id(id) => !self.r#gen.r#gen.types.get(*id).has_resource,
+            _ => true,
+        }
+    }
+
+    fn is_buffer_canonical(
         &self,
         resolve: &Resolve,
         ty: &wit_bindgen_core::wit_parser::Type,

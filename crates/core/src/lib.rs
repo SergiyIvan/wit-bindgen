@@ -165,6 +165,7 @@ pub trait InterfaceGenerator<'a> {
     fn type_enum(&mut self, id: TypeId, name: &str, enum_: &Enum, docs: &Docs);
     fn type_alias(&mut self, id: TypeId, name: &str, ty: &Type, docs: &Docs);
     fn type_list(&mut self, id: TypeId, name: &str, ty: &Type, docs: &Docs);
+    fn type_buffer(&mut self, id: TypeId, name: &str, ty: &Type, docs: &Docs);
     fn type_fixed_length_list(&mut self, id: TypeId, name: &str, ty: &Type, size: u32, docs: &Docs);
     fn type_builtin(&mut self, id: TypeId, name: &str, ty: &Type, docs: &Docs);
     fn type_future(&mut self, id: TypeId, name: &str, ty: &Option<Type>, docs: &Docs);
@@ -196,6 +197,7 @@ where
         TypeDefKind::Option(t) => generator.type_option(id, name, t, &ty.docs),
         TypeDefKind::Result(r) => generator.type_result(id, name, r, &ty.docs),
         TypeDefKind::List(t) => generator.type_list(id, name, t, &ty.docs),
+        TypeDefKind::Buffer(t) => generator.type_buffer(id, name, t, &ty.docs),
         TypeDefKind::Type(t) => generator.type_alias(id, name, t, &ty.docs),
         TypeDefKind::Future(t) => generator.type_future(id, name, t, &ty.docs),
         TypeDefKind::Stream(t) => generator.type_stream(id, name, t, &ty.docs),
@@ -216,6 +218,7 @@ pub trait AnonymousTypeGenerator<'a> {
     fn anonymous_type_option(&mut self, id: TypeId, ty: &Type, docs: &Docs);
     fn anonymous_type_result(&mut self, id: TypeId, ty: &Result_, docs: &Docs);
     fn anonymous_type_list(&mut self, id: TypeId, ty: &Type, docs: &Docs);
+    fn anonymous_type_buffer(&mut self, id: TypeId, ty: &Type, docs: &Docs);
     fn anonymous_type_fixed_length_list(&mut self, id: TypeId, ty: &Type, size: u32, docs: &Docs);
     fn anonymous_type_future(&mut self, id: TypeId, ty: &Option<Type>, docs: &Docs);
     fn anonymous_type_stream(&mut self, id: TypeId, ty: &Option<Type>, docs: &Docs);
@@ -236,6 +239,7 @@ pub trait AnonymousTypeGenerator<'a> {
             TypeDefKind::Option(t) => self.anonymous_type_option(id, t, &ty.docs),
             TypeDefKind::Result(r) => self.anonymous_type_result(id, r, &ty.docs),
             TypeDefKind::List(t) => self.anonymous_type_list(id, t, &ty.docs),
+            TypeDefKind::Buffer(t) => self.anonymous_type_buffer(id, t, &ty.docs),
             TypeDefKind::Future(f) => self.anonymous_type_future(id, f, &ty.docs),
             TypeDefKind::Stream(s) => self.anonymous_type_stream(id, s, &ty.docs),
             TypeDefKind::Handle(handle) => self.anonymous_type_handle(id, handle, &ty.docs),

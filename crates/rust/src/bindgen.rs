@@ -260,6 +260,10 @@ impl Bindgen for FunctionBindgen<'_, '_> {
         self.r#gen.is_list_canonical(ty)
     }
 
+    fn is_buffer_canonical(&self, _resolve: &Resolve, ty: &Type) -> bool {
+        self.r#gen.is_buffer_canonical(ty)
+    }
+
     fn emit(
         &mut self,
         resolve: &Resolve,
@@ -664,7 +668,42 @@ impl Bindgen for FunctionBindgen<'_, '_> {
                 results.push(len);
             }
 
+            Instruction::BufferCanonLower { realloc, .. } => {
+                let tmp = self.tmp();
+                let val = format!("vec{tmp}");
+                let ptr = format!("ptr{tmp}");
+                let len = format!("len{tmp}");
+                let vec = self.r#gen.path_to_vec();
+                if realloc.is_none() {
+                    self.push_str(&format!("let {} = {};\n", val, operands[0]));
+                } else {
+                    let op0 = operands.pop().unwrap();
+                    self.push_str(&format!(
+                        "let {val} = <_ as Into<{vec}<_>>>::into({op0}).into_boxed_slice();\n"
+                    ));
+                }
+                self.push_str(&format!("let {ptr} = {val}.as_ptr().cast::<u8>();\n"));
+                self.push_str(&format!("let {len} = {val}.len();\n"));
+                if realloc.is_some() {
+                    self.push_str(&format!("::core::mem::forget({val});\n"));
+                }
+                results.push(format!("{ptr}.cast_mut()"));
+                results.push(len);
+            }
+
             Instruction::ListCanonLift { .. } => {
+                let tmp = self.tmp();
+                let len = format!("len{tmp}");
+                self.push_str(&format!("let {} = {};\n", len, operands[1]));
+                let vec = self.r#gen.path_to_vec();
+                let result = format!(
+                    "<_ as From<{vec}<_>>>::from({vec}::from_raw_parts({}.cast(), {1}, {1}))",
+                    operands[0], len
+                );
+                results.push(result);
+            }
+
+            Instruction::BufferCanonLift { .. } => {
                 let tmp = self.tmp();
                 let len = format!("len{tmp}");
                 self.push_str(&format!("let {} = {};\n", len, operands[1]));
@@ -759,6 +798,52 @@ impl Bindgen for FunctionBindgen<'_, '_> {
                 results.push(len);
             }
 
+            Instruction::BufferLower { element, realloc } => {
+                let alloc = self.r#gen.path_to_std_alloc_module();
+                let rt = self.r#gen.r#gen.runtime_path().to_string();
+                let body = self.blocks.pop().unwrap();
+                let tmp = self.tmp();
+                let vec = format!("vec{tmp}");
+                let result = format!("result{tmp}");
+                let layout = format!("layout{tmp}");
+                let len = format!("len{tmp}");
+                let cleanup = format!("_cleanup{tmp}");
+                self.push_str(&format!(
+                    "let {vec} = {operand0};\n",
+                    operand0 = operands[0]
+                ));
+                self.push_str(&format!("let {len} = {vec}.len();\n"));
+                let size = self.r#gen.sizes.size(element);
+                let align = self.r#gen.sizes.align(element);
+                self.push_str(&format!(
+                    "let {layout} = {alloc}::Layout::from_size_align({vec}.len() * {}, {}).unwrap();\n",
+                    size.format(POINTER_SIZE_EXPRESSION), align.format(POINTER_SIZE_EXPRESSION),
+                ));
+                self.push_str(&format!(
+                    "let ({result}, {cleanup}) = {rt}::Cleanup::new({layout});"
+                ));
+                if realloc.is_none() {
+                    // If an allocator isn't requested then we must clean up the
+                    // allocation ourselves since our callee isn't taking
+                    // ownership.
+                    self.cleanup(&cleanup);
+                } else {
+                    uwriteln!(
+                        self.src,
+                        "if let Some(cleanup) = {cleanup} {{ cleanup.forget(); }}"
+                    );
+                }
+                self.push_str(&format!("for (i, e) in {vec}.into_iter().enumerate() {{\n",));
+                self.push_str(&format!(
+                    "let base = {result}.add(i * {});\n",
+                    size.format(POINTER_SIZE_EXPRESSION)
+                ));
+                self.push_str(&body);
+                self.push_str("\n}\n");
+                results.push(format!("{result}"));
+                results.push(len);
+            }
+
             Instruction::FixedLengthListLowerToMemory {
                 element,
                 size: _,
@@ -778,6 +863,45 @@ impl Bindgen for FunctionBindgen<'_, '_> {
             }
 
             Instruction::ListLift { element, .. } => {
+                let body = self.blocks.pop().unwrap();
+                let tmp = self.tmp();
+                let size = self.r#gen.sizes.size(element);
+                let align = self.r#gen.sizes.align(element);
+                let len = format!("len{tmp}");
+                let base = format!("base{tmp}");
+                let result = format!("result{tmp}");
+                self.push_str(&format!(
+                    "let {base} = {operand0};\n",
+                    operand0 = operands[0]
+                ));
+                self.push_str(&format!(
+                    "let {len} = {operand1};\n",
+                    operand1 = operands[1]
+                ));
+                let vec = self.r#gen.path_to_vec();
+                self.push_str(&format!(
+                    "let mut {result} = {vec}::with_capacity({len});\n",
+                ));
+
+                uwriteln!(self.src, "for i in 0..{len} {{");
+                uwriteln!(
+                    self.src,
+                    "let base = {base}.add(i * {size});",
+                    size = size.format(POINTER_SIZE_EXPRESSION)
+                );
+                uwriteln!(self.src, "let e{tmp} = {body};");
+                uwriteln!(self.src, "{result}.push(e{tmp});");
+                uwriteln!(self.src, "}}");
+                results.push(result);
+                let dealloc = self.r#gen.path_to_cabi_dealloc();
+                self.push_str(&format!(
+                    "{dealloc}({base}, {len} * {size}, {align});\n",
+                    size = size.format(POINTER_SIZE_EXPRESSION),
+                    align = align.format(POINTER_SIZE_EXPRESSION)
+                ));
+            }
+
+            Instruction::BufferLift { element, .. } => {
                 let body = self.blocks.pop().unwrap();
                 let tmp = self.tmp();
                 let size = self.r#gen.sizes.size(element);
@@ -1166,6 +1290,42 @@ impl Bindgen for FunctionBindgen<'_, '_> {
             }
 
             Instruction::GuestDeallocateList { element } => {
+                let body = self.blocks.pop().unwrap();
+                let tmp = self.tmp();
+                let size = self.r#gen.sizes.size(element);
+                let align = self.r#gen.sizes.align(element);
+                let len = format!("len{tmp}");
+                let base = format!("base{tmp}");
+                self.push_str(&format!(
+                    "let {base} = {operand0};\n",
+                    operand0 = operands[0]
+                ));
+                self.push_str(&format!(
+                    "let {len} = {operand1};\n",
+                    operand1 = operands[1]
+                ));
+
+                if body != "()" {
+                    self.push_str("for i in 0..");
+                    self.push_str(&len);
+                    self.push_str(" {\n");
+                    self.push_str("let base = ");
+                    self.push_str(&base);
+                    self.push_str(".add(i * ");
+                    self.push_str(&size.format(POINTER_SIZE_EXPRESSION));
+                    self.push_str(");\n");
+                    self.push_str(&body);
+                    self.push_str("\n}\n");
+                }
+                let dealloc = self.r#gen.path_to_cabi_dealloc();
+                self.push_str(&format!(
+                    "{dealloc}({base}, {len} * {size}, {align});\n",
+                    size = size.format(POINTER_SIZE_EXPRESSION),
+                    align = align.format(POINTER_SIZE_EXPRESSION)
+                ));
+            }
+
+            Instruction::GuestDeallocateBuffer { element } => {
                 let body = self.blocks.pop().unwrap();
                 let tmp = self.tmp();
                 let size = self.r#gen.sizes.size(element);

@@ -258,6 +258,12 @@ def_instruction! {
             realloc: Option<&'a str>,
         } : [1] => [2],
 
+        // Same as for List.
+        BufferCanonLower {
+            element: &'a Type,
+            realloc: Option<&'a str>,
+        } : [1] => [2],
+
         /// Same as `ListCanonLower`, but used for strings
         StringLower {
             realloc: Option<&'a str>,
@@ -281,6 +287,12 @@ def_instruction! {
             realloc: Option<&'a str>,
         } : [1] => [2],
 
+        // Same as for List
+        BufferLower {
+            element: &'a Type,
+            realloc: Option<&'a str>,
+        } : [1] => [2],
+
         /// Lifts a list which has a canonical representation into an interface
         /// types value.
         ///
@@ -291,6 +303,12 @@ def_instruction! {
         /// This will consume two `i32` values from the stack, a pointer and a
         /// length, and then produces an interface value list.
         ListCanonLift {
+            element: &'a Type,
+            ty: TypeId,
+        } : [2] => [1],
+
+        // Same as for List.
+        BufferCanonLift {
             element: &'a Type,
             ty: TypeId,
         } : [2] => [1],
@@ -306,6 +324,12 @@ def_instruction! {
         /// This will also pop a block from the block stack which is how to
         /// read each individual element from the list.
         ListLift {
+            element: &'a Type,
+            ty: TypeId,
+        } : [2] => [1],
+
+        // Same as for List.
+        BufferLift {
             element: &'a Type,
             ty: TypeId,
         } : [2] => [1],
@@ -581,6 +605,11 @@ def_instruction! {
             element: &'a Type,
         } : [2] => [0],
 
+        /// Same as for List (potentially unused, we probably don't want to dealloc buffers).
+        GuestDeallocateBuffer {
+            element: &'a Type,
+        } : [2] => [0],
+
         /// Used exclusively for guest-code generation this indicates that
         /// a variant is being deallocated. The integer discriminant is popped
         /// off the stack as well as `blocks` number of blocks popped from the
@@ -750,6 +779,9 @@ pub trait Bindgen {
     /// "canonical" form for lists. This dictates whether the `ListCanonLower`
     /// and `ListCanonLift` instructions are used or not.
     fn is_list_canonical(&self, resolve: &Resolve, element: &Type) -> bool;
+
+    /// Same as is_list_canonical.
+    fn is_buffer_canonical(&self, resolve: &Resolve, element: &Type) -> bool;
 }
 
 /// Generates an abstract sequence of instructions which represents this
@@ -852,6 +884,7 @@ fn needs_deallocate(resolve: &Resolve, ty: &Type, what: Deallocate) -> bool {
         Type::ErrorContext => true,
         Type::Id(id) => match &resolve.types[*id].kind {
             TypeDefKind::List(_) => true,
+            TypeDefKind::Buffer(_) => todo!(),
             TypeDefKind::Type(t) => needs_deallocate(resolve, t, what),
             TypeDefKind::Handle(Handle::Own(_)) => what.handles(),
             TypeDefKind::Handle(Handle::Borrow(_)) => false,
@@ -1511,6 +1544,20 @@ impl<'a, B: Bindgen> Generator<'a, B> {
                         self.emit(&ListLower { element, realloc });
                     }
                 }
+                TypeDefKind::Buffer(element) => {
+                    let realloc = self.buffer_realloc();
+                    if self.bindgen.is_buffer_canonical(self.resolve, element) {
+                        self.emit(&BufferCanonLower { element, realloc });
+                    } else {
+                        self.push_block();
+                        self.emit(&IterElem { element });
+                        self.emit(&IterBasePointer);
+                        let addr = self.stack.pop().unwrap();
+                        self.write_to_memory(element, addr, Default::default());
+                        self.finish_block(0);
+                        self.emit(&BufferLower { element, realloc });
+                    }
+                }
                 TypeDefKind::Handle(handle) => {
                     let (Handle::Own(ty) | Handle::Borrow(ty)) = handle;
                     self.emit(&HandleLower {
@@ -1682,6 +1729,13 @@ impl<'a, B: Bindgen> Generator<'a, B> {
         }
     }
 
+    fn buffer_realloc(&self) -> Option<&'static str> {
+        match self.realloc.expect("realloc should be configured") {
+            Realloc::None => None,
+            Realloc::Export(s) => Some(s),
+        }
+    }
+
     /// Note that in general everything in this function is the opposite of the
     /// `lower` function above. This is intentional and should be kept this way!
     fn lift(&mut self, ty: &Type) {
@@ -1714,6 +1768,18 @@ impl<'a, B: Bindgen> Generator<'a, B> {
                         self.read_from_memory(element, addr, Default::default());
                         self.finish_block(1);
                         self.emit(&ListLift { element, ty: id });
+                    }
+                }
+                TypeDefKind::Buffer(element) => {
+                    if self.bindgen.is_buffer_canonical(self.resolve, element) {
+                        self.emit(&BufferCanonLift { element, ty: id });
+                    } else {
+                        self.push_block();
+                        self.emit(&IterBasePointer);
+                        let addr = self.stack.pop().unwrap();
+                        self.read_from_memory(element, addr, Default::default());
+                        self.finish_block(1);
+                        self.emit(&BufferLift { element, ty: id });
                     }
                 }
                 TypeDefKind::Handle(handle) => {
@@ -1907,6 +1973,7 @@ impl<'a, B: Bindgen> Generator<'a, B> {
             Type::Id(id) => match &self.resolve.types[id].kind {
                 TypeDefKind::Type(t) => self.write_to_memory(t, addr, offset),
                 TypeDefKind::List(_) => self.write_list_to_memory(ty, addr, offset),
+                TypeDefKind::Buffer(_) => self.write_buffer_to_memory(ty, addr, offset),
 
                 TypeDefKind::Future(_) | TypeDefKind::Stream(_) | TypeDefKind::Handle(_) => {
                     self.lower_and_emit(ty, addr, &I32Store { offset })
@@ -2066,6 +2133,17 @@ impl<'a, B: Bindgen> Generator<'a, B> {
         self.emit(&Instruction::PointerStore { offset });
     }
 
+    fn write_buffer_to_memory(&mut self, ty: &Type, addr: B::Operand, offset: ArchitectureSize) {
+        // Same as write_list_to_memory.
+        self.lower(ty);
+        self.stack.push(addr.clone());
+        self.emit(&Instruction::LengthStore {
+            offset: offset + self.bindgen.sizes().align(ty).into(),
+        });
+        self.stack.push(addr);
+        self.emit(&Instruction::PointerStore { offset });
+    }
+
     fn write_fields_to_memory<'b>(
         &mut self,
         tys: impl IntoIterator<Item = &'b Type, IntoIter: ExactSizeIterator>,
@@ -2115,6 +2193,8 @@ impl<'a, B: Bindgen> Generator<'a, B> {
                 TypeDefKind::Type(t) => self.read_from_memory(t, addr, offset),
 
                 TypeDefKind::List(_) => self.read_list_from_memory(ty, addr, offset),
+
+                TypeDefKind::Buffer(_) => self.read_buffer_from_memory(ty, addr, offset),
 
                 TypeDefKind::Future(_) | TypeDefKind::Stream(_) | TypeDefKind::Handle(_) => {
                     self.emit_and_lift(ty, addr, &I32Load { offset })
@@ -2261,6 +2341,17 @@ impl<'a, B: Bindgen> Generator<'a, B> {
         self.lift(ty);
     }
 
+    fn read_buffer_from_memory(&mut self, ty: &Type, addr: B::Operand, offset: ArchitectureSize) {
+        // Same as read_list_from_memory.
+        self.stack.push(addr.clone());
+        self.emit(&Instruction::PointerLoad { offset });
+        self.stack.push(addr);
+        self.emit(&Instruction::LengthLoad {
+            offset: offset + self.bindgen.sizes().align(ty).into(),
+        });
+        self.lift(ty);
+    }
+
     fn read_fields_from_memory<'b>(
         &mut self,
         tys: impl IntoIterator<Item = &'b Type>,
@@ -2338,6 +2429,8 @@ impl<'a, B: Bindgen> Generator<'a, B> {
 
                     self.emit(&Instruction::GuestDeallocateList { element });
                 }
+
+                TypeDefKind::Buffer(..) => todo!(),
 
                 TypeDefKind::Handle(Handle::Own(_))
                 | TypeDefKind::Future(_)
@@ -2463,6 +2556,8 @@ impl<'a, B: Bindgen> Generator<'a, B> {
 
                     self.deallocate(ty, what);
                 }
+
+                TypeDefKind::Buffer(_) => todo!(),
 
                 TypeDefKind::Handle(Handle::Own(_))
                 | TypeDefKind::Future(_)

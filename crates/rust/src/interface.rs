@@ -1789,6 +1789,12 @@ unsafe fn call_import(&mut self, _params: Self::ParamsLower, _results: *mut u8) 
                         return;
                     }
                 }
+                TypeDefKind::Buffer(element) => {
+                    if mode.lifetime.is_some() {
+                        self.print_buffer(element, mode);
+                        return;
+                    }
+                }
                 _ => {}
             }
         }
@@ -1915,6 +1921,26 @@ unsafe fn call_import(&mut self, _params: Self::ParamsLower, _results: *mut u8) 
     }
 
     fn print_list(&mut self, ty: &Type, mode: TypeMode) {
+        let next_mode = self.filter_mode(ty, mode);
+        if mode.lists_borrowed {
+            let lifetime = mode.lifetime.unwrap();
+            self.push_str("&");
+            if lifetime != "'_" {
+                self.push_str(lifetime);
+                self.push_str(" ");
+            }
+            self.push_str("[");
+            self.print_ty(ty, next_mode);
+            self.push_str("]");
+        } else {
+            self.push_vec_name();
+            self.push_str("::<");
+            self.print_ty(ty, next_mode);
+            self.push_str(">");
+        }
+    }
+
+    fn print_buffer(&mut self, ty: &Type, mode: TypeMode) {
         let next_mode = self.filter_mode(ty, mode);
         if mode.lists_borrowed {
             let lifetime = mode.lifetime.unwrap();
@@ -2597,6 +2623,21 @@ unsafe fn call_import(&mut self, _params: Self::ParamsLower, _results: *mut u8) 
             _ => true,
         }
     }
+
+    pub fn is_buffer_canonical(&self, ty: &Type) -> bool {
+        if !self.resolve.all_bits_valid(ty) {
+            return false;
+        }
+        match ty {
+            // Note that tuples in Rust are not ABI-compatible with component
+            // model tuples, so those are exempted here from canonical buffers.
+            Type::Id(id) => {
+                let info = self.r#gen.types.get(*id);
+                !info.has_resource && !info.has_tuple
+            }
+            _ => true,
+        }
+    }
 }
 
 impl<'a> wit_bindgen_core::InterfaceGenerator<'a> for InterfaceGenerator<'a> {
@@ -2908,6 +2949,17 @@ impl<'a> {camel}Borrow<'a>{{
         }
     }
 
+    fn type_buffer(&mut self, id: TypeId, _name: &str, ty: &Type, docs: &Docs) {
+        for (name, mode) in self.modes_of(id) {
+            self.rustdoc(docs);
+            self.push_str(&format!("pub type {name}"));
+            self.print_generics(mode.lifetime);
+            self.push_str(" = ");
+            self.print_buffer(ty, mode);
+            self.push_str(";\n");
+        }
+    }
+
     fn type_fixed_length_list(
         &mut self,
         id: TypeId,
@@ -3046,6 +3098,10 @@ impl<'a, 'b> wit_bindgen_core::AnonymousTypeGenerator<'a> for AnonTypeGenerator<
 
     fn anonymous_type_list(&mut self, _id: TypeId, ty: &Type, _docs: &Docs) {
         self.interface.print_list(ty, self.mode)
+    }
+
+    fn anonymous_type_buffer(&mut self, _id: TypeId, ty: &Type, _docs: &Docs) {
+        self.interface.print_buffer(ty, self.mode)
     }
 
     fn anonymous_type_future(&mut self, _id: TypeId, ty: &Option<Type>, _docs: &Docs) {
